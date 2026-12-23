@@ -1,6 +1,6 @@
 # Folio on Kindle
 
-Folio 0.4 was tested on a 12th-generation Paperwhite with firmware 5.19.6 and KOReader v2026.07.1. It needs a jailbroken device where KOReader can start a chroot.
+Folio 0.5 was tested on a 12th-generation Paperwhite with firmware 5.19.6 and KOReader v2026.07.1. It needs a jailbroken device where KOReader can start a chroot.
 
 ## Install
 
@@ -16,6 +16,8 @@ koreader/plugins/folio.koplugin/
 Unplug the Kindle, open KOReader in portrait, and choose **Tools → More tools → Folio**. If Folio is missing, restart KOReader and check its plugin manager.
 
 ## My Books
+
+Home shows your own titles. Tap **View All** or **My Books** for the full list. The six bundled stories stay in **File → Sample Stories**, even when your shelf is empty.
 
 **Find** searches titles and available author names. Swipe to change pages. Close and reopen **My Books** to refresh the list.
 

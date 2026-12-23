@@ -31,6 +31,7 @@ local function frame(s)
 end
 function Books.open(w)
     local all,warning=Catalog.load()
+    w.catalog=all
     local s={all=all,warn=warning and (warning:find("Kindle",1,true) and 1 or 2) or 0}
     selectBooks(s,0,"")
     w.books=s
@@ -38,14 +39,66 @@ function Books.open(w)
     send(w,frame(s))
 end
 
-local function label(bb,txt,x,cy,width,face,color)
+local function label(bb,txt,x,cy,width,face,color,center)
     if not txt or txt=="" then return end
     local tw=require("ui/widget/textwidget"):new{
         text=txt:gsub("[%c]"," "),face=face,fgcolor=color,padding=0,
         auto_para_direction=true,max_width=width,
     }
-    tw:paintTo(bb,x,cy-math.floor(tw:getSize().h/2))
+    local size=tw:getSize()
+    if center then x=x+math.floor((width-size.w)/2) end
+    tw:paintTo(bb,x,cy-math.floor(size.h/2))
     tw:free()
+end
+local function face(name,height)
+    local size=require("ui/widget/textwidget"):getFontSizeToFitHeight(name,height,0)
+    return require("ui/font"):getFace(name,size)
+end
+local function describe(b)
+    if b.author and b.author~="" then return b.author end
+    if b.kind=="file" then return b.format or "File" end
+    return b.downloaded and "Kindle" or "Cloud"
+end
+-- Keep the last line intact for KOReader's own Unicode-aware ellipsis.
+local function tileLines(title,font)
+    local tw=require("ui/widget/textwidget")
+    local lines={""}
+    for word in title:gmatch("%S+") do
+        local prev=lines[#lines]
+        local nextText=prev=="" and word or prev.." "..word
+        if prev~="" and #lines<3 then
+            local t=tw:new{text=nextText,face=font,padding=0}
+            local width=t:getSize().w
+            t:free()
+            if width>254 then
+                lines[#lines+1]=word
+            else lines[#lines]=nextText end
+        else lines[#lines]=nextText end
+    end
+    return lines
+end
+function Books.paintHome(w,offset,dark)
+    local books=w.catalog
+    if #books==0 then return end
+    local color=dark and BB.COLOR_WHITE or BB.COLOR_BLACK
+    if not w.homeFonts then
+        w.homeFonts={title=face("tfont",68),author=face("cfont",47),
+                     tile=face("tfont",41),small=face("cfont",35)}
+    end
+    local f=w.homeFonts
+    label(w.back,books[1].title,90,716,770,f.title,color)
+    label(w.back,describe(books[1]),90,793,770,f.author,color)
+    for i=0,2 do
+        local b=books[offset+i+2]
+        if b then
+            local x=132+381*i
+            local lines=tileLines(b.title,f.tile)
+            for j,line in ipairs(lines) do
+                label(w.back,line,x,1082+42*(j-(#lines+1)/2),254,f.tile,color,true)
+            end
+            label(w.back,describe(b),x,1202,254,f.small,color,true)
+        end
+    end
 end
 function Books.paint(w)
     local s=w.books
@@ -97,7 +150,7 @@ local function search(w)
     UIManager:show(dlg)
     dlg:onShowKeyboard()
 end
-local function choose(w,b)
+function Books.choose(w,b)
     if not b then return end
     if b.kind=="file" then
         local ReaderUI=require("apps/reader/readerui")
@@ -132,7 +185,7 @@ local function interact(w,x,y,dir)
     local s=w.books
     if dir=="south" or (y<84 and x<445) or (x>=55 and x<205 and y>=114 and y<206) then
         w.books=nil
-        return request(w,timeCommand())
+        return request(w,timeCommand(w))
     end
     if y<88 and x>=691 and x<989 then return finish(w,true) end
     if y>=210 and y<325 and x>=80 and x<810 then
@@ -140,7 +193,7 @@ local function interact(w,x,y,dir)
         return request(w,frame(s))
     end
     if y>=210 and y<325 and x>=850 and x<1190 then return search(w) end
-    if y>=430 and y<1480 and x>=55 and x<1209 then return choose(w,row(s,math.floor((y-430)/150))) end
+    if y>=430 and y<1480 and x>=55 and x<1209 then return Books.choose(w,row(s,math.floor((y-430)/150))) end
     local bottom=y>=1480 and y<1610
     if (dir=="west" or (bottom and x>=859 and x<1209)) and s.page*perpage<#s.rows then
         s.page=s.page+1

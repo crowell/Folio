@@ -55,6 +55,16 @@ poweroff -f
 """
 
 
+def add_luajit(work, guest):
+    unpack(work/'luajit.apk', guest,
+           'a8838789add7aad75fd87bdb9d857139094e6d73e4d12e3aafeef8115191373d', {
+               'usr/bin/luajit-2.1.1723681758': 'usr/bin/luajit',
+               'usr/lib/libluajit-5.1.so.2.1.1723681758': 'usr/lib/libluajit-5.1.so.2',
+           })
+    unpack(work/'libgcc.apk', guest,
+           'da0c58a4a46d9dea40db4cead48dc327ba3261422a21dc3d36dff6a57aa59ba1', {'usr/lib/libgcc_s.so.1': 'usr/lib/libgcc_s.so.1'})
+
+
 def image(work, guest, plugin, host_only):
     for path, digest in folio.PINNED.items():
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
@@ -64,13 +74,7 @@ def image(work, guest, plugin, host_only):
     if not host_only:
         for name in ('main.lua', '_meta.lua', 'payload.bin'):
             shutil.copyfile(plugin/name, dest/name)
-    unpack(work/'luajit.apk', guest,
-           'a8838789add7aad75fd87bdb9d857139094e6d73e4d12e3aafeef8115191373d', {
-               'usr/bin/luajit-2.1.1723681758': 'usr/bin/luajit',
-               'usr/lib/libluajit-5.1.so.2.1.1723681758': 'usr/lib/libluajit-5.1.so.2',
-           })
-    unpack(work/'libgcc.apk', guest,
-           'da0c58a4a46d9dea40db4cead48dc327ba3261422a21dc3d36dff6a57aa59ba1', {'usr/lib/libgcc_s.so.1': 'usr/lib/libgcc_s.so.1'})
+    add_luajit(work, guest)
     (guest/'usr/bin/lipc-set-prop').write_text("""#!/bin/sh
 test "$1" = com.lab126.kppReader && test "$2" = openDocumentWithParams || exit 1
 test "$3" = '{"asin":"B000000001","type":"EBOK"}' || exit 1

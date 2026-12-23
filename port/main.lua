@@ -135,6 +135,7 @@ local function release(self)
     if self.pid then reap(self.pid,0) end
     cleanup(self)
     self.books=nil
+    self.catalog=nil
     if self.front then self.front:free();self.front=nil end
     if self.back then self.back:free();self.back=nil end
     self.owner.window=nil
@@ -153,11 +154,11 @@ local function finish(self,stock,err)
     elseif err then notice(tostring(err):sub(1,260)) end
 end
 
-local function timeCommand()
+local function timeCommand(w)
     local t=os.date("*t")
     -- The chroot uses UTC. Interpret the Kindle's wall clock as UTC for display.
     local u=os.date("!*t");u.isdst=t.isdst
-    return "D "..tostring(os.time()+os.difftime(os.time(t),os.time(u)))
+    return "D "..tostring(os.time()+os.difftime(os.time(t),os.time(u))).." "..#w.catalog
 end
 local function send(self,command)
     local s=command.."\n"
@@ -200,9 +201,16 @@ local function onHeader(self,s)
                 self.saved=v;send(self,"S "..v)
             end
         end
-        send(self,timeCommand())
+        self.catalog=Catalog.load()
+        self.deadline=os.time()+8
+        send(self,timeCommand(self))
     elseif s=="B" and self.started and not self.books then Books.open(self)
     elseif self.books and (s=="L 0" or s=="L 1") then self.books.dark=s=="L 1"
+    elseif not self.books and s:match("^H [01] %d+$") then
+        self.homeOffset=tonumber(s:sub(5))
+        self.homeDark=s:sub(3,3)=="1"
+    elseif not self.books and s:match("^O %d+$") then
+        self.selection=self.catalog[tonumber(s:sub(3))+1]
     elseif s:sub(1,2)=="S " then saveState(self,s:sub(3))
     elseif s=="R "..tostring(W*H) then self.received=0
     elseif s=="X Kindle" then finish(self,true)
@@ -226,11 +234,20 @@ local function pump(self)
             self.received=self.received+n
             if self.received==W*H then
                 if self.books then Books.paint(self) end
+                if self.homeOffset then
+                    Books.paintHome(self,self.homeOffset,self.homeDark)
+                    self.homeOffset=nil
+                end
                 self.front,self.back=self.back,self.front
                 self.received=nil;self.busy=false
                 if not self.shown then self.shown=true;UIManager:show(self,"full") end
                 self.frames=self.frames+1
                 UIManager:setDirty(self,self.frames%8==1 and "full" or "partial")
+                if self.selection then
+                    local b=self.selection
+                    self.selection=nil
+                    Books.choose(self,b)
+                end
                 return
             end
         elseif self.byte[0]==10 then
@@ -305,7 +322,7 @@ local function launch(owner)
     end
     w.clock=function()
         if w.closed then return end
-        if not w.busy and not w.books then request(w,timeCommand()) end
+        if not w.busy and not w.books then request(w,timeCommand(w)) end
         if not w.closed then UIManager:scheduleIn(61-tonumber(os.date("%S")),w.clock) end
     end
     UIManager:scheduleIn(0.02,w.poll)

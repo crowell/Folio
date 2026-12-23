@@ -53,14 +53,23 @@ static void desktop(void){
  for(int i=0;i<4;i++){
 #ifdef FOLIO_KINDLE
   if(!i){deskIcon(0,158,1519,"My Books",MY_BOOKS,0,0);continue;}
+  if(i==1){deskIcon(1,474,1519,"Story Marks",GO,MARKS,view==MARKS);continue;}
 #endif
   deskIcon(i,158+316*i,1519,labels[i],GO,i==3?SLEEP:i+1,view==1+i);
  }
  if(view==DESK){
   deskIcon(4,1091,242,"Folio",GO,HOME,0);
+#ifdef FOLIO_KINDLE
+  deskIcon(5,1091,522,"My Books",MY_BOOKS,0,0);return;
+#else
   deskIcon(5,1091,522,"Read",READ,active,0);return;
+#endif
  }
+#ifdef FOLIO_KINDLE
+ const char *titles[]={"Folio","Sample Stories","Story Marks","Control Panel"};
+#else
  const char *titles[]={"Folio","Library","Bookmarks","Control Panel"};
+#endif
  box(60,131,1164,1280,0);frame(50,120,1164,1280,5);
  stripe(55,124,1154,titles[view],1);
 }
@@ -73,6 +82,7 @@ static void button(int x,int y,int w,int h,const char *str,int bold,int op,int a
 static void triangle(int x,int y,int dir){
  for(int i=0;i<10;i++)box(x+dir*(i*3-14),y-19+i*2,4,40-i*4,0);
 }
+#ifndef FOLIO_KINDLE
 static void shelfBar(void){
  int y=1330;
  box(54,y,1155,4,0);box(120,y,4,65,0);box(1140,y,4,65,0);
@@ -82,6 +92,7 @@ static void shelfBar(void){
  for(int i=0;i<5;i++)hit(142+i*196,y+1,196,65,SHELF,i);
  frame(124+202*shelf,y,208,69,4);
 }
+#endif
 static void bookCover(int b,int x,int y){
  int w=320,h=370,mid=x+166;
  box(x+7,y+7,w,h,0);box(x+4,y+4,w,h,255);frame(x,y,w,h,3);box(x+14,y,2,h,0);
@@ -90,6 +101,9 @@ static void bookCover(int b,int x,int y){
  box(mid-29,y+349,58,3,0);
  hit(x-11,y-9,w+23,h+24,READ,b);
 }
+#ifdef FOLIO_KINDLE
+#include "home.h"
+#else
 static void home(void){
  int b=active;Story *s=lib+b;
  mac(91,255,2,s->started?"Continue Reading":"Featured Story",0);
@@ -110,6 +124,7 @@ static void home(void){
  for(int i=0;i<3;i++)bookCover(other[(shelf+i)%5],88+381*i,936);
  shelfBar();
 }
+#endif
 static int found,matches[N];
 static void library(void){
  if(searching){
@@ -118,11 +133,7 @@ static void library(void){
   if(query[0])box(182+measure(BODY,query),246,3,44,0);
   button(1037,229,139,78,"Done",0,CLEAR,0);
  }else{
-#ifdef FOLIO_KINDLE
-  button(88,232,313,73,"My Books",0,MY_BOOKS,0);
-#else
   mac(88,283,2,sort?"6 stories by name":"6 stories",0);
-#endif
   button(508,232,195,73,"Find...",0,FILTER,0);
   button(731,232,202,73,sort?"Unsort":"Sort",0,ORDER,0);
   button(963,232,211,73,list?"Icons":"List",0,MODE,0);
@@ -171,9 +182,15 @@ static void library(void){
 static void bookmarks(void){
  char buf[256];
  if(!markCount){
+#ifdef FOLIO_KINDLE
+  pixel(1,MID,509,7);center(H2,MID,753,"No story marks yet");
+  center(BODY,MID,839,"Tap the ribbon in a sample story to save a page.");
+  button(408,938,448,102,"Sample Stories",1,GO,LIBRARY);return;
+#else
   pixel(1,MID,509,7);center(H2,MID,753,"Keep a page here");
   center(BODY,MID,839,"Tap the bookmark in a story to save your place.");
   button(408,938,448,102,"Open a story",1,READ,active);return;
+#endif
  }
  int last=min(markStart+5,markCount);
  snprintf(buf,sizeof buf,"%d saved %s",markCount,markCount==1?"page":"pages");mac(90,267,2,buf,0);
@@ -236,9 +253,9 @@ static void about(void){
  stripe(68,135,1128,"About Folio",1);
  pixel(4,218,374,6);
 #ifdef FOLIO_KINDLE
- text(H1,391,355,"Folio 0.4");mac(395,421,2,"Alpine Linux   /   Paperwhite",0);
- const char *labels[]={"Turn a page","Save your place","Change the type","Back to KOReader","Back to Kindle"};
- const char *details[]={"Tap a page edge or swipe left or right.","Tap the ribbon at the top of a story.","Tap Aa or the center of a page.","Press and hold anywhere on the screen.","Close the story, then tap Exit to Kindle."};
+ text(H1,391,355,"Folio 0.5");mac(395,421,2,"Alpine Linux   /   Paperwhite",0);
+ const char *labels[]={"Open a book","Browse your library","Sample stories","Back to KOReader","Back to Kindle"};
+ const char *details[]={"Tap a book on the shelf or choose My Books.","In My Books, swipe or tap Next to turn the page.","Choose File, then Sample Stories to try the reader.","Press and hold anywhere on the screen.","Close the story, then tap Exit to Kindle."};
 #else
  text(H1,391,355,"Folio 0.2");mac(395,421,2,"ARM Linux   /   1264 x 1680",0);
  const char *labels[]={"Turn a page","Save your place","Change the type","Find a story","Return to the shelf"};
@@ -294,14 +311,15 @@ static void reader(void){
 typedef struct{const char *name;int op,arg;} Option;
 static const Option menus[4][6]={
  {{"About Folio...",GO,ABOUT},{"Control Panel",GO,SETTINGS},{"Sleep",GO,SLEEP}},
- {{"Home",GO,HOME},{"Open Story",READ,-1},
 #ifdef FOLIO_KINDLE
- {"My Books",MY_BOOKS,0},{"Sample Stories",GO,LIBRARY},
+ {{"Home",GO,HOME},{"Open Book",OPEN_REAL,0},{"My Books",MY_BOOKS,0},
+  {"Sample Stories",GO,LIBRARY},{"Story Marks",GO,MARKS},{"Close Window",BACKTO,0}},
+ {{"My Books",MY_BOOKS,0},{"Control Panel",GO,SETTINGS},{"Show Desktop",GO,DESK}},
 #else
- {"Library",GO,LIBRARY},
-#endif
+ {{"Home",GO,HOME},{"Open Story",READ,-1},{"Library",GO,LIBRARY},
  {"Bookmarks",GO,MARKS},{"Close Window",BACKTO,0}},
  {{"By Icon",ARRANGE,0},{"By List",ARRANGE,1},{"By Name",ARRANGE,2},{"Find...",ARRANGE,3}},
+#endif
  {{"Control Panel...",GO,SETTINGS},{"Dark Mode",NIGHT,0},{"Sleep",GO,SLEEP},{"Show Desktop",GO,DESK}
 #ifdef FOLIO_KINDLE
  ,{"To KOReader",TO_KOREADER,0},{"Exit to Kindle",TO_KINDLE,0}
@@ -331,6 +349,9 @@ static void menubar(void){
   box(l+8,87,w,15+n*96,0);frame(l,80,w,15+n*96,4);
   for(int i=0;i<n;i++){
    Option opt=menus[drop][i];int y=86+i*96;
+#ifdef FOLIO_KINDLE
+   if(opt.op==OPEN_REAL&&homeCount<=0){mac(l+74,y+66,3,opt.name,136);continue;}
+#endif
    if((opt.op==NIGHT&&dark)||(opt.op==ARRANGE&&view==LIBRARY&&((opt.arg==0&&!list)||(opt.arg==1&&list)||(opt.arg==2&&sort))))icon(CHECK,l+40,y+49,43);
    mac(l+74,y+66,3,opt.name,0);hit(l+4,y,w-8,96,opt.op,opt.arg<0?active:opt.arg);
   }

@@ -90,7 +90,7 @@ static void myBooks(const char *args){
   pixel(0,MID,819,6);
   center(H2,MID,1010,search?"No matches":"No books here");
   center(BODY,MID,1081,search?"Clear the search to see your books.":
-        filter?"Choose All to see the full library.":"Close this window to read a sample story.");
+        filter?"Choose All to see the full library.":"Add books to the documents folder on your Kindle.");
  }
  for(int i=0;i<7&&7*(page-1)+i<total;i++){
   char code=codes[i];if(!code||code=='-')continue;

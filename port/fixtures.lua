@@ -7,7 +7,7 @@ local state={labels={}}
 local files={"a.epub","z.pdf","older.txt","More","More.sdr","My Clippings.txt","ignore.kfx"}
 local lfs={}
 function lfs.dir(path)
-    local t=path=="/mnt/us/documents" and files or {}
+    local t=not state.empty and path=="/mnt/us/documents" and files or {}
     local i=0
     return function() i=i+1;return t[i] end
 end
@@ -47,7 +47,7 @@ function sql.folio_db_prepare(db,q,size,stmt)
     return 0
 end
 function sql.folio_db_step()
-    index=index+1;return index<=(names and #data or #columns) and 100 or 101
+    index=index+1;return index<=(names and (state.empty and 0 or #data) or #columns) and 100 or 101
 end
 function sql.folio_db_text(stmt,col)
     if not names then return columns[index] end
@@ -65,7 +65,7 @@ end
 local tw={}
 function tw:getFontSizeToFitHeight(font,h) return h-4 end
 function tw:new(o) return setmetatable(o,{__index=self}) end
-function tw:getSize() return {h=self.face} end
+function tw:getSize() return {h=self.face,w=math.min(self.max_width or 3000,#self.text*18)} end
 function tw:paintTo(bb,x,y)
     assert(x>=0 and x+self.max_width<=1264 and y>=0 and y+self.face<=1680)
     state.labels[#state.labels+1]=self.text

@@ -29,6 +29,6 @@ The Mac demo boots Alpine Linux in QEMU and includes the six sample stories. It 
 
 With QEMU installed, `make test` checks the temporary chroot, touchscreen controls, library filters, and exit paths. The tests use a synthetic catalog and stand-ins for KOReader and the Kindle reader. After `make mac`, run `python3 -B test_reader.py` to test the Mac bundle or `./Run.command --test` for the text console.
 
-`make screenshots` captures the Kindle renderer in QEMU. It uses the included stories and writes full-size PNGs to [docs/screenshots](screenshots/).
+`make screenshots` captures the Kindle renderer in QEMU. The [preview](../tools/preview.lua) supplies an example library and draws labels with local fonts in place of KOReader. Its four titles appear only in the emulator screenshots. The plugin reads the device library. Full-size PNGs live in [docs/screenshots](screenshots/).
 
 The [download script](../tools/prepare.py) lists the Alpine packages. The [emulator](../folio.py) pins the kernel and root filesystem. The kernel is for QEMU only.

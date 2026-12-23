@@ -27,5 +27,5 @@ test: kindle
 	python3 -B port/validate.py
 
 screenshots: kindle
-	python3 -B tools/prepare.py --qemu
+	python3 -B tools/prepare.py --test
 	python3 -B tools/screenshots.py

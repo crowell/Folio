@@ -32,8 +32,8 @@ static int view=HOME,from,overlay,fontSize=2,face,air=1,dark,list,sort,active,ma
 static int currentPage=-1;
 enum {TO_KINDLE=70,TO_KOREADER,TYPE_KEY};
 #ifdef FOLIO_KINDLE
-enum {MY_BOOKS=80};
-static int booksRequested, booksShowing;
+enum {MY_BOOKS=80, OPEN_REAL, PAGE_REAL};
+static int booksRequested, booksShowing, homeCount, homeOffset, openIndex=-1;
 #endif
 static int leave;
 static char query[30],date[48],clockText[30];
@@ -194,6 +194,8 @@ static void flushFrame(void){
   int k=((raw[i]+8)/17)*17;
   raw[i]=dark?255-k:k;
  }
+ if(view==HOME&&!booksShowing)printf("H %d %d\n",dark,homeOffset);
+ if(openIndex>=0){printf("O %d\n",openIndex);openIndex=-1;}
  printf("R %zu\n",sizeof fb);fwrite(fb,1,sizeof fb,stdout);fflush(stdout);
 #else
  // Pack two 4-bit pixels together. XOR with the pair four pixels back
@@ -253,7 +255,17 @@ static void action(int op,int v){
  if(op!=MENU)drop=-1;
  switch(op){
 #ifdef FOLIO_KINDLE
- case MY_BOOKS:booksRequested=1;break;
+ case MY_BOOKS:action(GO,HOME);booksRequested=1;break;
+ case OPEN_REAL:
+  if(v>=0&&v<homeCount)openIndex=v;
+  else booksRequested=1;
+  break;
+ case PAGE_REAL:
+  if(homeCount>4){
+   int pages=1+(homeCount-2)/3;
+   homeOffset=3*((homeOffset/3+v+pages)%pages);
+  }
+  break;
 #endif
  case TO_KINDLE:case TO_KOREADER:leave=op;break;
  case TYPE_KEY:{
@@ -287,7 +299,11 @@ static void action(int op,int v){
  case TURN:
   if(view==READER&&!overlay)moveTo(currentPage+v);
   if(view==MARKS)action(SCROLL,v*5);
+#ifdef FOLIO_KINDLE
+  if(view==HOME)action(PAGE_REAL,v);
+#else
   if(view==HOME)shelf=(shelf+v+5)%5;
+#endif
   break;
  case PICK:moveTo(v);overlay=0;break;
  case SHOWFONT:overlay=v;break;
@@ -314,7 +330,15 @@ static void action(int op,int v){
 }
 static void event(char *line){
  if(line[0]=='D'){
-  time_t t=strtoll(line+2,NULL,10);struct tm *tm=gmtime(&t);
+  char *end;
+  time_t t=strtoll(line+2,&end,10);struct tm *tm=gmtime(&t);
+#ifdef FOLIO_KINDLE
+  // Keep catalog metadata in KOReader. The renderer only needs a count.
+  if(*end==' '){
+   homeCount=clamp(atoi(end+1),0,100000);
+   if(homeOffset+1>=homeCount)homeOffset=0;
+  }
+#endif
   if(tm){strftime(date,sizeof date,"%a, %b %e",tm);strftime(clockText,sizeof clockText,"%I:%M %p",tm);
    if(clockText[0]=='0')memmove(clockText,clockText+1,strlen(clockText));}
   return;
@@ -337,7 +361,11 @@ static void event(char *line){
   if(!strcmp(k,"prev"))action(TURN,-1);
   if(!strcmp(k,"back"))action(BACKTO,0);
   if(!strcmp(k,"home"))action(GO,HOME);
+#ifdef FOLIO_KINDLE
+  if(!strcmp(k,"library"))action(MY_BOOKS,0);
+#else
   if(!strcmp(k,"library"))action(GO,LIBRARY);
+#endif
   if(!strcmp(k,"marks"))action(GO,MARKS);
   if(!strcmp(k,"settings"))action(GO,SETTINGS);
   if(!strcmp(k,"bigger"))action(SIZE,fontSize+1);
@@ -347,7 +375,11 @@ static void event(char *line){
   if(!strcmp(k,"enter")){
    if(view==ABOUT)action(BACKTO,0);
    else if(overlay)overlay=0;
+#ifdef FOLIO_KINDLE
+   else if(view==HOME)action(OPEN_REAL,0);
+#else
    else if(view==HOME)action(READ,active);
+#endif
    else if(view==LIBRARY&&found)action(READ,matches[0]);
    else if(view==READER)action(TURN,1);
   }
