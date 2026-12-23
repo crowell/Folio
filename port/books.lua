@@ -60,7 +60,7 @@ local function describe(b)
     return b.downloaded and "Kindle" or "Cloud"
 end
 -- Keep the last line intact for KOReader's own Unicode-aware ellipsis.
-local function tileLines(title,font)
+local function tileLines(title,font,maxWidth)
     local tw=require("ui/widget/textwidget")
     local lines={""}
     for word in title:gmatch("%S+") do
@@ -70,34 +70,59 @@ local function tileLines(title,font)
             local t=tw:new{text=nextText,face=font,padding=0}
             local width=t:getSize().w
             t:free()
-            if width>254 then
+            if width>maxWidth then
                 lines[#lines+1]=word
             else lines[#lines]=nextText end
         else lines[#lines]=nextText end
     end
     return lines
 end
-function Books.paintHome(w,offset,dark)
+function Books.redraw(w)
+    request(w,w.books and frame(w.books) or timeCommand(w))
+end
+
+function Books.paintHome(w,offset,dark,drop)
     local books=w.catalog
     if #books==0 then return end
     local color=dark and BB.COLOR_WHITE or BB.COLOR_BLACK
     if not w.homeFonts then
-        w.homeFonts={title=face("tfont",68),author=face("cfont",47),
+        w.homeFonts={title=face("tfont",60),author=face("cfont",47),
                      tile=face("tfont",41),small=face("cfont",35)}
     end
     local f=w.homeFonts
-    label(w.back,books[1].title,90,716,770,f.title,color)
-    label(w.back,describe(books[1]),90,793,770,f.author,color)
+    -- Menus are drawn in the guest, on top of the desktop. Keep them
+    -- above the host's book art and text as well (see menubar in desktop.h).
+    local menu,left,height
+    if drop and drop>=0 then
+        left=({12,131,289,465})[drop+1]
+        height=22+96*({3,6,3,6})[drop+1]
+        menu=BB.new(512,height,BB.TYPE_BB8)
+        menu:blitFrom(w.back,0,0,left,80,512,height)
+    end
+    Covers.paint(w,books[1],88,286,343,519,dark,"hero")
+    local lines=tileLines(books[1].title,f.title,702)
+    for j,line in ipairs(lines) do
+        label(w.back,line,474,536+62*(j-(#lines+1)/2),702,f.title,color)
+    end
+    label(w.back,describe(books[1]),474,660,702,f.author,color)
     for i=0,2 do
         local b=books[offset+i+2]
         if b then
-            local x=132+381*i
-            local lines=tileLines(b.title,f.tile)
-            for j,line in ipairs(lines) do
-                label(w.back,line,x,1082+42*(j-(#lines+1)/2),254,f.tile,color,true)
+            local x=88+381*i
+            if Covers.paint(w,b,x,936,327,377,dark,"tile") then
+                label(w.back,b.title,x,1287,327,f.tile,color,true)
+            else
+                local title=tileLines(b.title,f.tile,254)
+                for j,line in ipairs(title) do
+                    label(w.back,line,x+44,1082+42*(j-(#title+1)/2),254,f.tile,color,true)
+                end
+                label(w.back,describe(b),x+44,1202,254,f.small,color,true)
             end
-            label(w.back,describe(b),x,1202,254,f.small,color,true)
         end
+    end
+    if menu then
+        w.back:blitFrom(menu,left,80,0,0,512,height)
+        menu:free()
     end
 end
 function Books.paint(w)
@@ -115,6 +140,7 @@ function Books.paint(w)
         local b=row(s,i)
         if b then
             local y=430+i*150
+            Covers.paint(w,b,67,y+8,94,134,s.dark,"row")
             local sub=b.author
             if not sub or sub=="" then
                 sub=b.kind=="file" and ((b.format or "File").."  ·  Open in KOReader")

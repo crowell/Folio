@@ -10,6 +10,18 @@ local function clean(value)
     return (value:gsub("[%c%s]+"," "):gsub("^ ",""):gsub(" $",""))
 end
 
+-- Only direct children of the Kindle thumbnail cache can become image
+-- candidates. The UI checks the file when the book is actually displayed.
+local function thumbnailPath(uri)
+    local path = uri:gsub("^file://localhost/","/"):gsub("^file:///","/"):gsub("^file:/mnt/","/mnt/")
+    path = path:gsub("%%(%x%x)",function(hex) return string.char(tonumber(hex,16)) end)
+    if path:match("^thumbnail_[^/]+$") then path = "/mnt/us/system/thumbnails/"..path end
+    local name = path:match("^/mnt/us/system/thumbnails/([%w_%-][%w_%-. ]*)$")
+    if not name or #name > 255 or name:find("..",1,true) then return nil end
+    local ext = name:lower():match("%.([a-z]+)$")
+    if ext == "jpg" or ext == "jpeg" or ext == "png" or ext == "webp" then return path end
+end
+
 local function timestamp(value)
     local time = tonumber(value) or 0
     -- cc.db normally has milliseconds since 1970, lfs reports seconds.
@@ -71,7 +83,8 @@ local function readKindle(add)
         -- fields become NULL on firmware with a different Entries schema.
         local names = {"p_cdeType", "p_type", "p_titles_0_nominal", "p_titles_0_collation",
             "p_credits_0_name_nominal", "p_credits_0_name_collation", "p_cdeKey",
-            "p_contentState", "p_location", "p_lastAccess", "p_modificationTime", "p_isArchived"}
+            "p_contentState", "p_location", "p_lastAccess", "p_modificationTime", "p_isArchived",
+            "p_thumbnail", "p_cover"}
         for i, name in ipairs(names) do
             if not columns[name:lower()] then names[i] = "NULL" end
         end
@@ -99,6 +112,7 @@ local function readKindle(add)
             local downloaded = archived == "0" or
                 (archived ~= "1" and (field(7,8) == "1" or path ~= ""))
             add({title=title,author=author,kind="kindle",asin=asin,cde=cde,downloaded=downloaded,
+                thumbnail=thumbnailPath(field(12,1024)) or thumbnailPath(field(13,1024)),
                 _time=math.max(timestamp(field(9,32)),timestamp(field(10,32)))}, path)
         end)
     end)
@@ -161,8 +175,11 @@ function Catalog.load()
         local existing = records[key]
         if not existing or (book.downloaded and not existing.downloaded)
             or (existing.downloaded == book.downloaded and book._time > existing._time) then
+            if existing then book.thumbnail = book.thumbnail or existing.thumbnail end
             book._path = path
             records[key] = book
+        elseif not existing.thumbnail then
+            existing.thumbnail = book.thumbnail
         end
     end)
     for _, book in pairs(records) do
@@ -172,6 +189,8 @@ function Catalog.load()
         end
         if file then
             file.title, file.author = book.title, book.author
+            file.asin, file.cde = book.asin or file.asin, book.cde
+            file.thumbnail = book.thumbnail or file.thumbnail
             file._time = math.max(file._time,book._time)
         else
             book._path = nil

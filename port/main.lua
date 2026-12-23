@@ -8,7 +8,7 @@ local manifest = {
 }
 local directories = {"rootfs","rootfs/lib","rootfs/usr","rootfs/usr/local","rootfs/usr/local/bin",
     "rootfs/usr/share","rootfs/usr/share/folio","rootfs/usr/share/folio/library"}
-local ffi, C, util, BB
+local ffi, C, util, BB, Covers
 local function notice(message)
     local text=tostring(message):gsub("^.-main%.lua:%d+:%s*","")
     UIManager:show(require("ui/widget/infomessage"):new{text="Folio\n\n"..text})
@@ -133,6 +133,7 @@ local function release(self)
     if self.socket then C.close(self.socket);self.socket=nil end
     if self.peer then C.close(self.peer);self.peer=nil end
     if self.pid then reap(self.pid,0) end
+    Covers.close(self)
     cleanup(self)
     self.books=nil
     self.catalog=nil
@@ -178,6 +179,9 @@ end)()
 local Handoff=(function()
 -- HANDOFF
 end)()
+Covers=(function()
+-- COVERS
+end)()
 local Books=(function()
 -- BOOKS
 end)()
@@ -206,8 +210,9 @@ local function onHeader(self,s)
         send(self,timeCommand(self))
     elseif s=="B" and self.started and not self.books then Books.open(self)
     elseif self.books and (s=="L 0" or s=="L 1") then self.books.dark=s=="L 1"
-    elseif not self.books and s:match("^H [01] %d+$") then
-        self.homeOffset=tonumber(s:sub(5))
+    elseif not self.books and s:match("^H [01] %d+ %-?%d+$") then
+        local offset,drop=s:match("^H [01] (%d+) (%-?%d+)$")
+        self.homeOffset,self.homeDrop=tonumber(offset),tonumber(drop)
         self.homeDark=s:sub(3,3)=="1"
     elseif not self.books and s:match("^O %d+$") then
         self.selection=self.catalog[tonumber(s:sub(3))+1]
@@ -233,9 +238,10 @@ local function pump(self)
         if pixels then
             self.received=self.received+n
             if self.received==W*H then
+                Covers.begin(self)
                 if self.books then Books.paint(self) end
                 if self.homeOffset then
-                    Books.paintHome(self,self.homeOffset,self.homeDark)
+                    Books.paintHome(self,self.homeOffset,self.homeDark,self.homeDrop)
                     self.homeOffset=nil
                 end
                 self.front,self.back=self.back,self.front
@@ -247,6 +253,8 @@ local function pump(self)
                     local b=self.selection
                     self.selection=nil
                     Books.choose(self,b)
+                else
+                    Covers.finish(self,Books.redraw)
                 end
                 return
             end

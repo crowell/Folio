@@ -19,19 +19,26 @@ W, H = 1264, 1680
 
 def capture(proc):
     assert proc.stdout.readline().rstrip() == b'FOLIO/1'
-    for command, name in [
-        (f'D {int(CLOCK.timestamp())} 4', 'desktop'),
-        ('T 202 41', None),
-        ('T 325 424', 'stories'),
-        ('T 203 534', None),
-        ('T 1002 63', 'reading'),
+    home = f'D {int(CLOCK.timestamp())} 4'
+    for command, name, header in [
+        (home, 'desktop', b'H 0 0 -1'),
+        ('L 1 4 0 0 0 EEEE---', 'my-books', b'L 0'),
+        (home, None, b'H 0 0 -1'),
+        ('T 202 41', None, b'H 0 0 1'),
+        ('T 325 424', 'stories', None),
+        ('T 203 534', None, None),
+        ('T 1002 63', 'reading', None),
     ]:
         proc.stdin.write((command + '\n').encode())
         proc.stdin.flush()
-        assert proc.stdout.readline().startswith(b'S 1 ')
-        if name == 'desktop' or command == 'T 202 41':
-            assert proc.stdout.readline() == b'H 0 0\n'
-        assert proc.stdout.readline() == b'R 2123520\n'
+        if not command.startswith('L '):
+            state = proc.stdout.readline()
+            assert state.startswith(b'S 1 '), state
+        if header is not None:
+            line = proc.stdout.readline().rstrip()
+            assert line == header, (line, header)
+        line = proc.stdout.readline()
+        assert line == b'R 2123520\n', line
         pixels = proc.stdout.read(W * H)
         assert len(pixels) == W * H
         if name:
@@ -47,6 +54,7 @@ def main():
         add_luajit(ROOT / 'build', guest)
         shutil.copyfile(ROOT / 'tools/preview.lua', guest / 'preview.lua')
         shutil.copyfile(ROOT / 'port/books.lua', guest / 'books.lua')
+        shutil.copyfile(ROOT / 'port/covers.lua', guest / 'covers.lua')
         init = guest / 'init'
         init.write_text(init.read_text().replace(
             '/usr/local/bin/ink </dev/ttyAMA0 >/dev/ttyAMA0',

@@ -66,14 +66,19 @@ static void volumeBar(void){
 static void home(void){
  mac(91,255,2,"My Books",BLACK);
  mac(1172-macWidth(date,2),255,2,date,BLACK);
- // This fixed landscape belongs to the desktop, never to an individual title.
- artbox(0,88,286,1088,362);
- box(88,286,1088,2,BLACK);box(88,646,1088,2,BLACK);
  if(homeCount>0){
-  // White title/author area x=90..859, centers y=716 / 793.
-  hit(66,654,1120,181,OPEN_REAL,0);
-  button(902,695,258,96,"Open",1,OPEN_REAL,0);
+  // The host replaces this binding when a jacket is available.
+  box(95,293,336,512,BLACK);frame(88,286,336,512,4);
+  box(104,290,4,504,BLACK);box(115,290,2,504,BLACK);
+  box(148,333,242,4,BLACK);box(148,743,242,4,BLACK);
+  pixel(5,269,540,6);
+  artbox(0,474,286,702,146);
+  box(474,286,702,2,BLACK);box(474,430,702,2,BLACK);
+  hit(66,266,1120,562,OPEN_REAL,0);
+  button(474,714,258,90,"Open",1,OPEN_REAL,0);
  }else{
+  artbox(0,88,286,1088,362);
+  box(88,286,1088,2,BLACK);box(88,646,1088,2,BLACK);
   text(H2,90,737,"No books found");
   text(BODY,90,801,"Check My Books for available titles.");
   button(902,695,258,96,"My Books",1,MY_BOOKS,0);

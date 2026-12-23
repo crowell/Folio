@@ -194,7 +194,7 @@ static void flushFrame(void){
   int k=((raw[i]+8)/17)*17;
   raw[i]=dark?255-k:k;
  }
- if(view==HOME&&!booksShowing)printf("H %d %d\n",dark,homeOffset);
+ if(view==HOME&&!booksShowing)printf("H %d %d %d\n",dark,homeOffset,drop);
  if(openIndex>=0){printf("O %d\n",openIndex);openIndex=-1;}
  printf("R %zu\n",sizeof fb);fwrite(fb,1,sizeof fb,stdout);fflush(stdout);
 #else

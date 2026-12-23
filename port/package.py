@@ -20,7 +20,7 @@ with (output/'payload.bin').open('wb') as out:
         rows.append('    {"%s", %d, %d, %d},' % (name,len(data),zlib.crc32(data),493 if i<3 else 420))
         out.write(data)
 plugin=(src/'main.lua').read_text().replace('-- MANIFEST', '\n'.join(rows))
-for mod in ['catalog','handoff','books']:
+for mod in ['catalog','handoff','covers','books']:
     marker='-- '+mod.upper()
     assert plugin.count(marker)==1
     plugin=plugin.replace(marker,(src/(mod+'.lua')).read_text())

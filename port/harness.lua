@@ -54,11 +54,38 @@ module("device", {screen=screen, isKindle=function() return true end})
 
 local fixture=dofile("/fixtures.lua")
 local BB = {TYPE_BB8=1,COLOR_WHITE=255,COLOR_BLACK=0}
+BB.__index=BB
 function BB.new(w,h,kind)
-    assert(w==W and h==H and kind==BB.TYPE_BB8, "unexpected display geometry or format")
-    local b={data=ffi.new("uint8_t[?]",w*h)}
-    function b:free() self.data=nil end
-    return b
+    assert(kind==BB.TYPE_BB8 and w>0 and h>0 and w<=W and h<=H and w%1==0 and h%1==0,
+        "unexpected buffer geometry or format")
+    return setmetatable({data=ffi.new("uint8_t[?]",w*h),w=w,h=h},BB)
+end
+function BB:getWidth() return self.w end
+function BB:getHeight() return self.h end
+function BB:free() self.data=nil end
+function BB:invert()
+    for i=0,self.w*self.h-1 do self.data[i]=255-self.data[i] end
+end
+local function bounds(bb,x,y,w,h)
+    if not (bb.data and x>=0 and y>=0 and w>=0 and h>=0 and x+w<=bb.w and y+h<=bb.h
+            and x%1==0 and y%1==0 and w%1==0 and h%1==0) then
+        -- The host may catch decoder failures. A bad blit must still fail the test.
+        fixture.badBlit=true
+        error("blit outside buffer bounds")
+    end
+end
+function BB:paintRect(x,y,w,h,color)
+    bounds(self,x,y,w,h)
+    for j=y,y+h-1 do ffi.fill(self.data+j*self.w+x,w,color) end
+end
+function BB:blitFrom(src,x,y,u,v,w,h)
+    u,v=u or 0,v or 0
+    w,h=w or src.w,h or src.h
+    bounds(self,x,y,w,h)
+    bounds(src,u,v,w,h)
+    for j=0,h-1 do
+        ffi.copy(self.data+(y+j)*self.w+x,src.data+(v+j)*src.w+u,w)
+    end
 end
 module("ffi/blitbuffer", BB)
 
@@ -151,6 +178,8 @@ local function waitfor(message, ready)
 end
 local function getframe()
     assert(active and active.front and active.front.data, "missing screen")
+    assert(not fixture.badBlit,"cover compositing exceeded buffer bounds")
+    assert(active.front.w==W and active.front.h==H,"incorrect display dimensions")
     local current
     local size=active:getSize()
     assert(size.w==sw and size.h==sh,"wrong KOReader widget size")
@@ -166,6 +195,14 @@ local function getframe()
     active:paintTo(canvas,0,0)
     return assert(current, "paintTo didn't blit a screen")
 end
+local function pixel(frame,x,y) return frame:byte(y*W+x+1) end
+local function expectInk(frame,x,y,color)
+    local value=pixel(frame,x,y)
+    assert(value==color,("expected cover ink %d at %d,%d, got %d"):format(color,x,y,value))
+end
+local function ready()
+    return active and not active.busy and not active.coverJob
+end
 local function input(kind,x,y,direction)
     local gesture=assert(active.zones[kind], "missing gesture "..kind)
     gesture.handler({ges=kind,pos={x=x+dx,y=y+dy},direction=direction})
@@ -173,7 +210,7 @@ end
 local function tap(x,y,direction)
     local before=repaint
     input(direction and "swipe" or "tap",x,y,direction)
-    waitfor("tap repaint",function() return active and not active.busy and repaint>before end)
+    waitfor("tap repaint",function() return ready() and repaint>before end)
     return getframe()
 end
 local function idle()
@@ -191,7 +228,7 @@ local launch=assert(menu.folio.callback,"Folio menu missing")
 local function start()
     local before=repaint
     launch()
-    waitfor("first frame",function() return active and not active.busy and repaint>before end)
+    waitfor("first frame",function() return ready() and repaint>before end)
     assert(next(children),"reader is not running")
     return getframe()
 end
@@ -230,7 +267,32 @@ for _ in pairs(levels) do n=n+1 end
 assert(n==16,"expected 16 rendered ink levels, got "..n)
 print("PASS  Registered the actual plugin and received a 16-level 1264x1680 buffer")
 assert(#active.catalog==12 and not active.books)
-assert(fixture.labels[1]=="Story 1" and fixture.labels[3]=="Story 2" and fixture.labels[7]=="Story 4")
+local ink=fixture.colors
+expectInk(home,250,540,ink.hero)
+expectInk(home,629,1082,ink.shelf)
+assert(active.covers["EBOK:B000000002"]==false and active.covers["EBOK:B000000004"]==false,
+    "missing and corrupt cover fallbacks were not cached")
+assert(active.catalog[3].thumbnail=="/mnt/us/system/thumbnails/catalog-only.jpg")
+local fileMenu=tap(195,47)
+assert(pixel(fileMenu,250,540)~=ink.hero,"hero cover obscured the File menu")
+fixture.labels={}
+local restored=tap(195,47)
+expectInk(restored,250,540,ink.hero)
+expectInk(restored,629,1082,ink.shelf)
+-- The first and last shelf tiles have no usable image. Only these two
+-- render their authors. Story 3 has a cover and a title underneath it.
+local expected={"Story 1","Writer 1","Story 2","Writer 2","Story 3","Story 4","Writer 4"}
+for i,label in ipairs(expected) do
+    assert(fixture.labels[i]==label,"unexpected Home labels: "..table.concat(fixture.labels,", "))
+end
+tap(550,40)
+local night=tap(625,224)
+expectInk(night,250,540,ink.hero)
+expectInk(night,629,1082,ink.shelf)
+assert(pixel(night,440,540)~=pixel(home,440,540),"dark mode did not change the desktop")
+tap(550,40)
+expectInk(tap(625,224),250,540,ink.hero)
+print("PASS  ASIN and catalog URI covers, missing and corrupt fallback, File menu layering and dark mode")
 tap(1040,725)
 assert(fixture.dialog and fixture.dialog.ok_text=="Open in Kindle" and fixture.dialog.text:find("Story 1",1,true))
 UI:close(fixture.dialog)
@@ -267,6 +329,14 @@ input("hold",600,840)
 waitfor("return to KOReader",idle)
 assert(not exited,"hold should leave KOReader open")
 print("PASS  Hold closed Folio and reaped the child without exiting KOReader")
+launch()
+waitfor("cover decoder launch",function() return active and active.coverJob end)
+local closing=active
+assert(children[closing.coverJob.pid],"missing cover child")
+input("hold",600,840)
+waitfor("cancel pending covers",idle)
+assert(not exited and not closing.coverJob and not closing.covers)
+print("PASS  Hold cancelled pending artwork and reaped both children")
 fixture.labels={}
 start()
 assert(fixture.labels[1]=="Story 1" and #active.catalog==12)
@@ -317,12 +387,21 @@ fixture.unavailable=false
 print("PASS  Empty or unavailable catalog never falls back to the bundled stories")
 fixture.labels={}
 start()
+fixture.labels={}
 local shelf=tap(158,1519)
 assert(active.books and active.books.warn==0 and #active.books.rows==12,"Expected nine catalog books and three files")
 assert(fixture.labels[1]=="Story 1" and fixture.labels[2]=="Writer 1","title or author wrong")
-assert(shelf~=tap(400,871,"west") and active.books.page==2)
+expectInk(shelf,110,505,ink.hero)
+expectInk(shelf,110,505+2*150,ink.shelf)
+for _,i in ipairs({1,3}) do
+    local value=pixel(shelf,110,505+i*150)
+    assert(value~=ink.hero and value~=ink.shelf and value~=ink.personal,"stale cover on fallback row")
+end
+local nextPage=tap(400,871,"west")
+assert(shelf~=nextPage and active.books.page==2)
+expectInk(nextPage,110,505+2*150,ink.personal)
 assert(tap(400,871,"east")==shelf and active.books.page==1)
-tap(412,275)
+expectInk(tap(412,275),110,505+2*150,ink.shelf)
 assert(#active.books.rows==9 and active.books.filter==1)
 input("tap",555,485)
 assert(fixture.dialog and fixture.dialog.ok_text=="Open in Kindle")
@@ -333,17 +412,18 @@ UI:close(fixture.dialog)
 input("tap",1040,262)
 assert(fixture.dialog)
 fixture.dialog.buttons[1][2].callback()
-waitfor("find",function() return not active.busy end)
+waitfor("find",ready)
 assert(#active.books.rows==1 and active.books.rows[1].title=="Story 2")
+assert(pixel(getframe(),110,505)==pixel(shelf,110,655),"search result inherited the previous cover")
 tap(1040,262)
 assert(#active.books.rows==9)
-tap(650,255)
+expectInk(tap(650,255),110,505,ink.personal)
 assert(#active.books.rows==3)
 tap(130,162)
 assert(not active.books)
 print("PASS  Mixed My Books shelf, pagination, swipe, author search, filters and two Kindle prompts")
 fixture.unavailable=true
-tap(158,1519)
+expectInk(tap(158,1519),110,505,ink.personal)
 assert(active.books.warn==1 and #active.books.rows==3)
 input("tap",460,480)
 waitfor("KOReader file open",idle)

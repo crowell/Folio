@@ -253,7 +253,7 @@ static void about(void){
  stripe(68,135,1128,"About Folio",1);
  pixel(4,218,374,6);
 #ifdef FOLIO_KINDLE
- text(H1,391,355,"Folio 0.5");mac(395,421,2,"Alpine Linux   /   Paperwhite",0);
+ text(H1,391,355,"Folio 0.6");mac(395,421,2,"Alpine Linux   /   Paperwhite",0);
  const char *labels[]={"Open a book","Browse your library","Sample stories","Back to KOReader","Back to Kindle"};
  const char *details[]={"Tap a book on the shelf or choose My Books.","In My Books, swipe or tap Next to turn the page.","Choose File, then Sample Stories to try the reader.","Press and hold anywhere on the screen.","Close the story, then tap Exit to Kindle."};
 #else
