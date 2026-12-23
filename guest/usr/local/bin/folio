@@ -1,0 +1,68 @@
+#!/bin/sh
+# Minimal paged text reader. The book and progress stay inside the guest.
+[ -f /usr/share/folio/tide.txt ] && [ -d /proc/1 ] || {
+    echo "Open Run.command to start the Folio guest." >&2
+    exit 1
+}
+book=/usr/share/folio/tide.txt
+pages=$(awk 'END {print NR}' "$book")
+page=1
+if [ -r /run/folio-page ]; then read -r page </run/folio-page; fi
+case "$page" in ''|*[!0-9]*) page=1;; esac
+if [ "$page" -lt 1 ] || [ "$page" -gt "$pages" ]; then page=1; fi
+
+heading() {
+    printf '\033[2J\033[H\n  F O L I O  /  0.1                          %15s\n' "$1"
+    printf '  ----------------------------------------------------------\n\n'
+}
+prompt() {
+    printf '\n  > '
+    IFS= read -r answer || exit 1
+}
+while :; do
+    heading 'Home'
+    printf '  The Tide Table\n  A short story   /   Page %s of %s\n\n' "$page" "$pages"
+    printf '  [r] Read     [i] System     [s] Shell     [q] Power off\n'
+    printf '  Type a letter and press Enter.\n'
+    printf '\n  Linux %s   /   %s   /   QEMU   /   RAM only\n' "$(uname -r)" "$(uname -m)"
+    prompt
+    case "$answer" in
+    r|R)
+        while :; do
+            printf '%s\n' "$page" >/run/folio-page
+            heading 'The Tide Table'
+            sed -n "${page}p" "$book" | fold -s -w 54 | sed 's/^/  /'
+            printf '\n  Page %s of %s\n\n  ' "$page" "$pages"
+            [ "$page" -gt 1 ] && printf '[p] Previous     '
+            if [ "$page" -lt "$pages" ]; then
+                printf '[n] Next     '
+            else
+                printf '[r] Start over     '
+            fi
+            printf '[h] Home\n'
+            prompt
+            case "$answer" in
+                n|N|'') [ "$page" -lt "$pages" ] && page=$((page + 1));;
+                p|P) [ "$page" -gt 1 ] && page=$((page - 1));;
+                r|R) page=1;;
+                h|H) break;;
+            esac
+        done;;
+    i|I)
+        heading 'System'
+        printf '  Board       %s\n' "$(tr -d '\000' </proc/device-tree/model)"
+        printf '  Kernel      %s\n  CPU         %s\n' "$(uname -r)" "$(uname -m)"
+        printf '  Userspace   Alpine Linux %s\n' "$(cat /etc/alpine-release)"
+        printf '  Memory      %s MiB available to Linux\n' "$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
+        printf '  Storage     RAM only, cleared on shutdown\n'
+        printf '  Display     Serial console\n\n  Press Enter for home.\n'
+        prompt;;
+    s|S)
+        heading 'Shell'
+        printf '  This shell runs inside QEMU. Type exit to return home.\n\n'
+        /bin/sh -i;;
+    q|Q)
+        touch /run/folio-stop
+        exit 0;;
+    esac
+done

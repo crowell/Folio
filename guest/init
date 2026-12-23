@@ -1,0 +1,33 @@
+#!/bin/sh
+# This is the first userspace process in the disposable QEMU machine.
+[ "$$" = 1 ] || { echo "Only for the Folio initramfs." >&2; exit 1; }
+export PATH=/usr/local/bin:/sbin:/usr/sbin:/bin:/usr/bin
+export HOME=/root TERM=vt100 LANG=C
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /run /tmp
+mount -t devpts devpts /dev/pts
+hostname folio
+cd /root
+if grep -qw folio_display /proc/cmdline; then
+    stty raw -echo -opost </dev/ttyAMA0
+    /usr/local/bin/ink </dev/ttyAMA0 >/dev/ttyAMA0 2>&1
+    poweroff -f
+fi
+export PS1='folio # '
+printf '\nFolio 0.1  /  Linux %s  /  Alpine %s  /  %s\n' \
+    "$(uname -r)" "$(cat /etc/alpine-release)" "$(uname -m)"
+printf 'Custom init running as PID %s on %s\n' "$$" "$(tr -d '\000' </proc/device-tree/model)"
+# Keep the console available if an edited copy of the reader crashes.
+while :; do
+    setsid -c /usr/local/bin/folio </dev/ttyAMA0 >/dev/ttyAMA0 2>&1
+    if [ -e /run/folio-stop ]; then
+        echo "Folio is shutting down."
+        poweroff -f
+        sleep 2
+        reboot -f
+    fi
+    echo "Reader exited. Type exit to restart the reader."
+    setsid -c /bin/sh -i </dev/ttyAMA0 >/dev/ttyAMA0 2>&1
+done

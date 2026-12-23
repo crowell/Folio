@@ -1,0 +1,158 @@
+-- All catalog metadata, open-file choices and text shaping stay on the KOReader
+-- side. The guest sees counts and seven one-letter format badges only.
+local Books={}
+local perpage=7
+local function include(b,filter,q)
+    if (filter==1 and b.kind~="kindle") or (filter==2 and b.kind~="file") then return false end
+    if q=="" then return true end
+    return (b.title.." "..(b.author or "")):lower():find(q,1,true)~=nil
+end
+local function selectBooks(s,filter,q)
+    s.filter=filter;s.query=q;s.page=1;s.rows={}
+    q=q:lower()
+    for _,b in ipairs(s.all) do
+        if include(b,filter,q) then s.rows[#s.rows+1]=b end
+    end
+end
+local function code(b)
+    if not b then return "-" end
+    if b.kind=="kindle" then
+        if not b.downloaded then return "C" end
+        return b.cde=="EBOK" and "K" or "D"
+    end
+    return ({EPUB="E",PDF="P",TXT="T"})[b.format] or "F"
+end
+local function row(s,i) return s.rows[(s.page-1)*perpage+i+1] end
+local function frame(s)
+    local marks={}
+    for i=0,perpage-1 do marks[#marks+1]=code(row(s,i)) end
+    return string.format("L %d %d %d %d %d %s",s.page,#s.rows,s.filter,
+        s.query~="" and 1 or 0,s.warn,table.concat(marks))
+end
+function Books.open(w)
+    local all,warning=Catalog.load()
+    local s={all=all,warn=warning and (warning:find("Kindle",1,true) and 1 or 2) or 0}
+    selectBooks(s,0,"")
+    w.books=s
+    w.deadline=os.time()+8
+    send(w,frame(s))
+end
+
+local function label(bb,txt,x,cy,width,face,color)
+    if not txt or txt=="" then return end
+    local tw=require("ui/widget/textwidget"):new{
+        text=txt:gsub("[%c]"," "),face=face,fgcolor=color,padding=0,
+        auto_para_direction=true,max_width=width,
+    }
+    tw:paintTo(bb,x,cy-math.floor(tw:getSize().h/2))
+    tw:free()
+end
+function Books.paint(w)
+    local s=w.books
+    assert(s and s.dark~=nil,"Missing library frame.")
+    if not s.titleface then
+        local font=require("ui/font")
+        local tw=require("ui/widget/textwidget")
+        s.titleface=font:getFace("tfont",tw:getFontSizeToFitHeight("tfont",51,0))
+        s.smallface=font:getFace("cfont",tw:getFontSizeToFitHeight("cfont",40,0))
+    end
+    local color=s.dark and BB.COLOR_WHITE or BB.COLOR_BLACK
+    label(w.back,s.query,90,370,520,s.smallface,color)
+    for i=0,perpage-1 do
+        local b=row(s,i)
+        if b then
+            local y=430+i*150
+            local sub=b.author
+            if not sub or sub=="" then
+                sub=b.kind=="file" and ((b.format or "File").."  ·  Open in KOReader")
+                    or (b.downloaded and "Open in Kindle" or "Download from the Kindle library")
+            end
+            label(w.back,b.title,177,y+48,800,s.titleface,color)
+            label(w.back,sub,177,y+105,800,s.smallface,color)
+        end
+    end
+    s.dark=nil
+end
+
+local function search(w)
+    local s=w.books
+    if s.query~="" then
+        selectBooks(s,s.filter,"")
+        return request(w,frame(s))
+    end
+    local dlg
+    dlg=require("ui/widget/inputdialog"):new{
+        title="Find in My Books",input="",input_hint="Title or author",
+        buttons={{
+            {text="Cancel",callback=function() UIManager:close(dlg) end},
+            {text="Find",is_enter_default=true,callback=function()
+                local q=dlg:getInputText():match("^%s*(.-)%s*$")
+                UIManager:close(dlg)
+                if w.closed or w.books~=s then return end
+                selectBooks(s,s.filter,q)
+                request(w,frame(s))
+            end},
+        }},
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+end
+local function choose(w,b)
+    if not b then return end
+    if b.kind=="file" then
+        local ReaderUI=require("apps/reader/readerui")
+        local current=ReaderUI.instance and ReaderUI.instance.document
+        if current and current.file==b.path then finish(w,false);return end
+        if not require("document/documentregistry"):hasProvider(b.path) then
+            return notice("KOReader has no reader for this file.")
+        end
+        finish(w,false)
+        UIManager:nextTick(function()
+            local ok=pcall(ReaderUI.showReader,ReaderUI,b.path)
+            if not ok then notice("KOReader could not open that file.") end
+        end)
+        return
+    end
+    local direct=Handoff.available(b)
+    local hint=direct and "Folio will close and ask Kindle to open this book. If you land on Home, choose the title in Library."
+        or (b.downloaded and "Folio will close. Select this title in your Kindle Library."
+            or "This book is in the cloud. Select it in the Kindle Library to download it.")
+    UIManager:show(require("ui/widget/confirmbox"):new{
+        text=b.title.."\n\n"..hint,ok_text=direct and "Open in Kindle" or "Exit to Kindle",
+        ok_callback=function()
+            UIManager:nextTick(function()
+                if w.closed then return end
+                if direct then pcall(Handoff.start,b) end
+                finish(w,true)
+            end)
+        end,
+    })
+end
+local function interact(w,x,y,dir)
+    local s=w.books
+    if dir=="south" or (y<84 and x<445) or (x>=55 and x<205 and y>=114 and y<206) then
+        w.books=nil
+        return request(w,timeCommand())
+    end
+    if y<88 and x>=691 and x<989 then return finish(w,true) end
+    if y>=210 and y<325 and x>=80 and x<810 then
+        selectBooks(s,x<280 and 0 or (x<520 and 1 or 2),s.query)
+        return request(w,frame(s))
+    end
+    if y>=210 and y<325 and x>=850 and x<1190 then return search(w) end
+    if y>=430 and y<1480 and x>=55 and x<1209 then return choose(w,row(s,math.floor((y-430)/150))) end
+    local bottom=y>=1480 and y<1610
+    if (dir=="west" or (bottom and x>=859 and x<1209)) and s.page*perpage<#s.rows then
+        s.page=s.page+1
+    elseif (dir=="east" or (bottom and x>=55 and x<405)) and s.page>1 then
+        s.page=s.page-1
+    else return end
+    return request(w,frame(s))
+end
+function Books.gesture(w,x,y,dir)
+    if w.closed or w.busy then return true end
+    local ok,err=pcall(interact,w,x,y,dir)
+    if not ok then notice(err) end
+    return true
+end
+return Books

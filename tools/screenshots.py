@@ -1,0 +1,56 @@
+"""Capture the Kindle renderer under QEMU using just the sample stories."""
+import datetime
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import folio
+import display_test
+
+OUT = ROOT / 'docs/screenshots'
+CLOCK = datetime.datetime(2026, 10, 17, 9, 41, tzinfo=datetime.timezone.utc)
+W, H = 1264, 1680
+
+
+def capture(proc):
+    assert proc.stdout.readline().rstrip() == b'FOLIO/1'
+    for command, name in [
+        (f'D {int(CLOCK.timestamp())}', 'desktop'),
+        ('T 1060 890', 'stories'),
+        ('T 203 534', None),
+        ('T 1002 63', 'reading'),
+    ]:
+        proc.stdin.write((command + '\n').encode())
+        proc.stdin.flush()
+        assert proc.stdout.readline().startswith(b'S 1 ')
+        assert proc.stdout.readline() == b'R 2123520\n'
+        pixels = proc.stdout.read(W * H)
+        assert len(pixels) == W * H
+        if name:
+            (OUT / f'{name}.png').write_bytes(display_test.png(pixels, W, H))
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        guest = Path(tmp) / 'guest'
+        shutil.copytree(folio.GUEST, guest)
+        shutil.copyfile(ROOT / 'build/arm/ink-kindle', guest / 'usr/local/bin/ink')
+        folio.GUEST = guest
+        archive = Path(tmp) / 'capture.cpio.gz'
+        archive.write_bytes(folio.initramfs())
+        with subprocess.Popen(folio.display_command(archive), stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as proc:
+            try:
+                capture(proc)
+            finally:
+                proc.terminate()
+                proc.wait(timeout=5)
+
+
+if __name__ == '__main__':
+    main()
